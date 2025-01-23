@@ -3,7 +3,7 @@ import argparse
 
 from pathlib import Path
 
-from src.loadTT import LoadingError, saveGene
+from loadTT import LoadingError, saveGene
 
 def main():
 	parser = argparse.ArgumentParser()

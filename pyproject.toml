@@ -17,8 +17,9 @@ requires-python = ">=3.9.19"
 readme = "README.md"
 license = {text = "MIT"}
 
-[project.scripts]
-loadSkater = "run_bams:main"
+[build-system]
+requires = ["pdm-backend"]
+build-backend = "pdm.backend"
 
 [tool.pdm]
 distribution = false
