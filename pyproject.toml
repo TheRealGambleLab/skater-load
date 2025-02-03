@@ -10,7 +10,10 @@ dependencies = [
 	"pandas>=1.5.2",
 	"pysam>=0.22.1",
 	"pyyaml>=6.0",
+    "pyarrow>=16.0.0",
+	"pybigwig>=0.3.22",
 	"formats@git+ssh://git@github.com/TheRealGambleLab/skater-formats",
+	"annotate@git+ssh://git@github.com/TheRealGambleLab/skater-annotate",
 	"optimizeTT@git+ssh://git@github.com/TheRealGambleLab/tt-optimize"
 ]
 requires-python = ">=3.9.19"
@@ -26,4 +29,5 @@ distribution = false
 
 [tool.uv.sources]
 formats = {path = "../skater-formats", editable = true}
+annotate = {path = "../skater-annotate", editable = true}
 optimizeTT = {path = "../tt-optimize", editable = true}
