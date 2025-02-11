@@ -19,9 +19,9 @@ def main():
 	logger.setLevel('DEBUG')
 
 	try:
-		output = saveGene(args.gene,Path(args.config))
-		event_str = 'True\t' + ''.join([f'{x},' for x in output])
-		print(event_str[:-1])
+		required_events,optional_events = saveGene(args.gene,Path(args.config))
+		event_str = 'True\t' + ''.join([f'{x},' for x in required_events])[:-1]+';'+''.join([f'{x},' for x in optional_events])[:-1]
+		print(event_str)
 	except LoadingError as e:
 		logger.debug('unsolvable')
 		print(e.args[0])

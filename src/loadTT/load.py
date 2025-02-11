@@ -10,7 +10,7 @@ from optimizeTT.initialize import find_events
 
 from .bam import LoadingError, build_simple
 
-def saveGene(gene:str,config_path:Path) -> list[str]:
+def saveGene(gene:str,config_path:Path) -> tuple[list[str],list[str]]:
 
 	logger = logging.getLogger('__main__')
 
