@@ -63,6 +63,7 @@ def getReads(file:Path,chr:str,strand:str,start:int,stop:int) -> dict[str,list[p
 		if stop == -1: stop = samFile.get_reference_length(chr)
 		for x in samFile.fetch(chr,start,stop):
 			if not x.is_proper_pair: continue
+			if x.is_duplicate: continue
 			if x.is_qcfail: continue
 			if strand == '+': 
 				if  (x.is_read1 and x.is_reverse and x.mate_is_forward):
@@ -137,12 +138,14 @@ def get_splicing_status(introns_relative:list[tuple[int,int]],ttReads:dict[str,l
 				contains_jct = False
 				missing_jct = False
 				# Check read_0
-				if i in jct_0: contains_jct = True
-				elif (pos_0[0] < i[1]) and (i[0] < pos_0[1]) and (i[1] < final): missing_jct = True
+				if (pos_0[0] < i[1]) and (pos_0[1] >= i[1]) and (i[1] < final):
+					if i in jct_0: contains_jct = True
+					else: missing_jct = True
 				
 				# Check read_1
-				if i in jct_1: contains_jct = True
-				elif (pos_1[0] < i[1]) and (i[0] < pos_1[1]) and (i[1] < final): missing_jct = True
+				if (pos_1[0] < i[1]) and (pos_1[1] >= i[1]) and (i[1] < final):
+					if i in jct_1: contains_jct = True
+					else: missing_jct = True
 				
 				# Add to list
 				if contains_jct and not missing_jct:
