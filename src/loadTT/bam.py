@@ -160,6 +160,43 @@ def get_splicing_status(introns_relative:list[tuple[int,int]],ttReads:dict[str,l
 
 	return intron_status
 
+def maskPileup(path:Path,chrom:str,strand:str,start:int,stop:int) -> np.ndarray:
+	# Allocate array 
+	mask = np.zeros(stop - start)
+
+	# Get reads from interval
+	with pysam.AlignmentFile(path,'rb') as samFile:
+		if stop == -1: stop = samFile.get_reference_length(chrom)
+		for x in samFile.fetch(chrom,start,stop):
+			if not x.is_proper_pair: continue
+			if x.is_duplicate: continue
+			if x.is_qcfail: continue
+			
+			# Get position of read
+			if strand == '+': idx = x.reference_end
+			else: idx = x.reference_start
+
+			# Add read to mask
+			try: mask[idx] += 1
+			except IndexError: continue
+	
+	# Flip negative strand
+	if strand == '-': mask = mask[::-1]
+	return mask
+
+def getMask(mask_source:str|list[str],chrom:str,strand:str,start:int,stop:int) -> np.ndarray:
+	if type(mask_source) == str: maskPath = Path(mask_source)
+	elif type(mask_source) == list:
+		if strand == '+': maskPath = Path(mask_source[0])
+		else: maskPath = Path(mask_source[1])
+	else: raise LoadingError('mask path')
+	
+	if maskPath.suffix == '.bam':
+		mask = maskPileup(maskPath,chrom,start,stop)
+	else: raise LoadingError('Invalid Mask')
+	
+	return mask
+
 def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 	# Get Paths to all necessary files
 	proPath = Path(config['files']['PRO-seq'])
@@ -257,4 +294,8 @@ def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 	# Get splicing status
 	intron_status = get_splicing_status(introns_relative,ttReads,ttPath,tss_absolute,geneProp.strand,tt_skip_length,read_stop-read_start)
 
-	return GeneData(gene = geneProp.gene, chrom = geneProp.chrom, strand = geneProp.strand, tss = tss_absolute, introns = intron_status, cps = np.array(cps_relative), pro = pro_cov, tt = tt_cov)
+	# Read mask
+	if config['files']['Mask'] == None:  mask = np.array([])
+	else: mask = getMask(config['files']['Mask'],geneProp.chrom,geneProp.strand,read_start,read_stop)
+
+	return GeneData(gene = geneProp.gene, chrom = geneProp.chrom, strand = geneProp.strand, tss = tss_absolute, introns = intron_status, cps = np.array(cps_relative), pro = pro_cov, tt = tt_cov, mask = mask)

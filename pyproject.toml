@@ -1,6 +1,6 @@
 [project]
 name = "loadTT"
-version = "0.1.0"
+version = "0.1.1"
 description = "Loads coverage from TT-seq for optimization"
 authors = [
 	{name = "Joshua Saltzberg", email = "joshua.saltzberg@einsteinmed.edu"},
@@ -16,7 +16,7 @@ dependencies = [
 	"annotate@git+ssh://git@github.com/TheRealGambleLab/skater-annotate",
 	"optimizeTT@git+ssh://git@github.com/TheRealGambleLab/tt-optimize"
 ]
-requires-python = ">=3.9.19"
+requires-python = ">=3.10.8"
 readme = "README.md"
 license = {text = "MIT"}
 
