@@ -45,4 +45,4 @@ def saveGene(gene:str,config_path:Path) -> tuple[list[str],list[str]]:
 	logger.debug('saved')
 
 	# Return event list
-	return find_events(data.introns,data.cps)
+	return find_events(data)
