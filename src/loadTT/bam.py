@@ -197,10 +197,57 @@ def getMask(mask_source:str|list[str],chrom:str,strand:str,start:int,stop:int) -
 	
 	return mask
 
+def singleTTparse(ttPath:Path,geneProp:GeneSimple,read_start:int,read_stop:int,config:dict,tss_absolute:int,group_TES:np.ndarray) -> tuple[np.ndarray,dict[tuple[int,int],tuple[np.ndarray,np.ndarray]]]:
+	tt_skip_length = config['parser']['intron']['skip_length']
+	ttReads = getReads(ttPath,geneProp.chrom,geneProp.strand,read_start,read_stop)	
+	tt_cov = pileup_last_position(ttReads,geneProp.strand,read_start,read_stop)
+
+	# Confirm sufficeint TT-seq coverage
+	if sum(tt_cov)/len(tt_cov) < config['parser']['cov']['TT-seq']:
+		raise LoadingError('TT')
+
+	# Get introns:
+	if config['parser']['intron']['alt_intron']:
+		# Define introns based on TTseq
+		rna_junctions = defaultdict(int)
+		with pysam.AlignmentFile(ttPath,'rb') as samfile:
+			for x in ttReads.values():
+				for i in samfile.find_introns(x): rna_junctions[i] += 1
+		rna_junctions = dict(rna_junctions)
+
+		# Filter by length and read counts
+		introns = [(i[0],i[1]) for i,c in rna_junctions.items() if ((i[1]-i[0]) > config['parser']['intron']['min_length']) and (c > config['parser']['intron']['min_reads'])]
+	else: introns = geneProp.introns
+
+	# Get relative positions of introns
+	if geneProp.strand == '+': introns_relative = [(i[0]- tss_absolute,i[1]-tss_absolute) for i in introns if i[0] > tss_absolute and i[1] < max(group_TES)]
+	else: introns_relative = [(tss_absolute - i[1],tss_absolute - i[0]) for i in introns if i[0] > min(group_TES) and i[1] < tss_absolute]
+	introns_relative.sort(key=lambda x: (x[1],x[0]))
+
+	# Get splicing status
+	intron_status = get_splicing_status(introns_relative,ttReads,ttPath,tss_absolute,geneProp.strand,tt_skip_length,read_stop-read_start)
+
+	return tt_cov,intron_status
+
+def multiTTparse(ttPaths:list[Path],geneProp:GeneSimple,read_start:int,read_stop:int,config:dict,tss_absolute:int,group_TES:np.ndarray) -> tuple[list[np.ndarray],list[dict[tuple[int,int],tuple[np.ndarray,np.ndarray]]]]:
+	if config['parser']['intron']['alt_intron']: raise LoadingError('Alt_Intron_Multi_TT')
+	
+	# Load coverage
+	all_cov = []
+	all_splice = []
+	for path in ttPaths:
+		tt_cov,intron_status = singleTTparse(path,geneProp,read_start,read_stop,config,tss_absolute,group_TES)
+		all_cov.append(tt_cov)
+		all_splice.append(intron_status)
+
+	return tt_cov,intron_status
+
 def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 	# Get Paths to all necessary files
 	proPath = Path(config['files']['PRO-seq'])
-	ttPath = Path(config['files']['TT-seq'])
+	multiTT = isinstance(config['files']['TT-seq'],(list,tuple))
+	if multiTT: ttPath = [Path(x) for x in config['files']['TT-seq']]
+	else: ttPath = Path(config['files']['TT-seq'])
 	if geneProp.strand == '+':
 		read_start = min(geneProp.txstart)
 		if geneProp.downstream < 0: read_stop = max(geneProp.txend) + config['parser']['tes']['downstream']
@@ -265,34 +312,8 @@ def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 		raise LoadingError('pro')
 
 	# Get TT-seq reads
-	tt_skip_length = config['parser']['intron']['skip_length']
-	ttReads = getReads(ttPath,geneProp.chrom,geneProp.strand,read_start,read_stop)	
-	tt_cov = pileup_last_position(ttReads,geneProp.strand,read_start,read_stop)
-
-	# Confirm sufficeint TT-seq coverage
-	if sum(tt_cov)/len(tt_cov) < config['parser']['cov']['TT-seq']:
-		raise LoadingError('TT')
-
-	# Get introns:
-	if config['parser']['intron']['alt_intron']:
-		# Define introns based on TTseq
-		rna_junctions = defaultdict(int)
-		with pysam.AlignmentFile(ttPath,'rb') as samfile:
-			for x in ttReads.values():
-				for i in samfile.find_introns(x): rna_junctions[i] += 1
-		rna_junctions = dict(rna_junctions)
-
-		# Filter by length and read counts
-		introns = [(i[0],i[1]) for i,c in rna_junctions.items() if ((i[1]-i[0]) > config['parser']['intron']['min_length']) and (c > config['parser']['intron']['min_reads'])]
-	else: introns = geneProp.introns
-
-	# Get relative positions of introns
-	if geneProp.strand == '+': introns_relative = [(i[0]- tss_absolute,i[1]-tss_absolute) for i in introns if i[0] > tss_absolute and i[1] < max(group_TES)]
-	else: introns_relative = [(tss_absolute - i[1],tss_absolute - i[0]) for i in introns if i[0] > min(group_TES) and i[1] < tss_absolute]
-	introns_relative.sort(key=lambda x: (x[1],x[0]))
-
-	# Get splicing status
-	intron_status = get_splicing_status(introns_relative,ttReads,ttPath,tss_absolute,geneProp.strand,tt_skip_length,read_stop-read_start)
+	if multiTT: tt_cov,intron_status = multiTTparse(ttPath,geneProp,read_start,read_stop,config,tss_absolute,group_TES)
+	else: tt_cov,intron_status = singleTTparse(ttPath,geneProp,read_start,read_stop,config,tss_absolute,group_TES)
 
 	# Read mask
 	if config['files']['Mask'] == None:  mask = np.array([])
