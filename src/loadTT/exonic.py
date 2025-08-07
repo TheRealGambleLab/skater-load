@@ -19,6 +19,7 @@ def exonicCoverage(annotation:Path,bam_paths:list[Path],out_path:Path) -> None:
 		# Get start/stop positions
 		read_start = max(gene.txstart)
 		read_stop = min(gene.txend)
+		if read_start >= read_stop: continue
 
 		# Find constitutive positions
 		constitutive = np.ones(read_stop - read_start,dtype=bool)
