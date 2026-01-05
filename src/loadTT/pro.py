@@ -3,6 +3,7 @@ import pyBigWig
 import numpy as np
 import pandas as pd
 
+from typing import cast
 from pathlib import Path
 
 from annotate import unpack_genome
@@ -47,15 +48,13 @@ def getProPositions(dataframe:pd.DataFrame,config:dict) -> pd.DataFrame:
 		data['value'].extend(cov)
 	
 	# Convert repeating values into categorical data
-	for x in ['chromosome','strand','gene']: data[x] = pd.Categorical(data[x])
-
-	return pd.DataFrame(data)
+	return pd.DataFrame({x:pd.Categorical(data[x]) if x in ['chromosome','strand','gene'] else data[x] for x in data.keys()})
 
 def createBigWig(dataframe:pd.DataFrame,config:dict,bw_pos_path:Path,bw_neg_path:Path) -> None:
 	pro_path = Path(config['files']['PRO-seq'])
-	with pysam.AlignmentFile(pro_path,'rb') as samfile:
+	with pysam.AlignmentFile(str(pro_path),'rb') as samfile:
 		# Get the reference genome information
-		reference_info = samfile.header['SQ']
+		reference_info = cast(dict,samfile.header)['SQ']
 
 		# Extract chromosome names and their sizes
 		chrom_prop = []

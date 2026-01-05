@@ -6,11 +6,12 @@ from pathlib import Path
 from copy import deepcopy
 from collections import defaultdict
 
+from typing import cast
 from formats import GeneData, GeneSimple
 
 class LoadingError(Exception): pass
 
-def group(sites:list,spacing:int,small:bool) -> np.ndarray:
+def group(sites:np.ndarray|list[int],spacing:int,small:bool) -> np.ndarray:
 	"""
 	group clusters sites into together based on spacing
 
@@ -56,10 +57,10 @@ def getReads(file:Path,chr:str,strand:str,start:int,stop:int) -> dict[str,list[p
 	"""
 	# NOTE: Pysam coordinates are 0-based (using python conventions)
 	logger = logging.getLogger('__main__')
-	read_pairs = defaultdict(lambda : [None, None])
+	read_pairs:dict[str|None, list[pysam.AlignedSegment|None]] = defaultdict(lambda : [None, None])
 
 	# Get reads from interval
-	with pysam.AlignmentFile(file,'rb') as samFile:
+	with pysam.AlignmentFile(str(file),'rb') as samFile:
 		if stop == -1: stop = samFile.get_reference_length(chr)
 		for x in samFile.fetch(chr,start,stop):
 			if not x.is_proper_pair: continue
@@ -106,17 +107,17 @@ def pileup_last_position(reads:dict[str,list[pysam.AlignedSegment]],strand:str,r
 
 def get_splicing_status(introns_relative:list[tuple[int,int]],ttReads:dict[str,list[pysam.AlignedSegment]],ttPath:Path,tss_absolute:int,strand:str,tt_skip_length:int,max_distance:int) -> dict[tuple[int,int],tuple[np.ndarray,np.ndarray]]:
 	intron_status = {i:[[],[]] for i in introns_relative} # {(start,stop): [[coordinate], [status (0 or 1)]]}
-	with pysam.AlignmentFile(ttPath,'rb') as samfile:
+	with pysam.AlignmentFile(str(ttPath),'rb') as samfile:
 		for read_pair in ttReads.values():
 			# Get normalized positions of reads
 			if strand == '+':
-				pos_0 = [read_pair[0].reference_start - tss_absolute,read_pair[0].reference_end - tss_absolute]
-				pos_1 = [read_pair[1].reference_start - tss_absolute,read_pair[1].reference_end - tss_absolute]
+				pos_0 = [read_pair[0].reference_start - tss_absolute,cast(int,read_pair[0].reference_end) - tss_absolute]
+				pos_1 = [read_pair[1].reference_start - tss_absolute,cast(int,read_pair[1].reference_end) - tss_absolute]
 				jct_0 = [(i[0] - tss_absolute,i[1] - tss_absolute) for i in samfile.find_introns([read_pair[0]]).keys() if (i[1]-i[0])>tt_skip_length]
 				jct_1 = [(i[0] - tss_absolute,i[1] - tss_absolute) for i in samfile.find_introns([read_pair[1]]).keys() if (i[1]-i[0])>tt_skip_length]
 			else:
-				pos_0 = [tss_absolute - read_pair[0].reference_start,tss_absolute - read_pair[0].reference_start]
-				pos_1 = [tss_absolute - read_pair[1].reference_end,tss_absolute - read_pair[1].reference_end]
+				pos_0 = [tss_absolute - read_pair[0].reference_start,tss_absolute - cast(int,read_pair[0].reference_end)]
+				pos_1 = [tss_absolute - cast(int,read_pair[1].reference_end),tss_absolute - cast(int,read_pair[1].reference_end)]
 				jct_0 = [(tss_absolute - i[1],tss_absolute - i[0]) for i in samfile.find_introns([read_pair[0]]).keys() if (i[1]-i[0])>tt_skip_length]
 				jct_1 = [(tss_absolute - i[1],tss_absolute - i[0]) for i in samfile.find_introns([read_pair[1]]).keys() if (i[1]-i[0])>tt_skip_length]
 
@@ -156,16 +157,14 @@ def get_splicing_status(introns_relative:list[tuple[int,int]],ttReads:dict[str,l
 					x[1].append(False)
 
 	# Save as numpy arrays
-	for i,x in intron_status.items(): intron_status[i] = (np.array(x[0]),np.array(x[1]))
-
-	return intron_status
+	return {i: (np.array(x[0]),np.array(x[1])) for i,x in intron_status.items()}
 
 def maskPileup(path:Path,chrom:str,strand:str,start:int,stop:int) -> np.ndarray:
 	# Allocate array 
 	mask = np.zeros(stop - start)
 
 	# Get reads from interval
-	with pysam.AlignmentFile(path,'rb') as samFile:
+	with pysam.AlignmentFile(str(path),'rb') as samFile:
 		if stop == -1: stop = samFile.get_reference_length(chrom)
 		for x in samFile.fetch(chrom,start,stop):
 			if not x.is_proper_pair: continue
@@ -192,7 +191,7 @@ def getMask(mask_source:str|list[str],chrom:str,strand:str,start:int,stop:int) -
 	else: raise LoadingError('mask path')
 	
 	if maskPath.suffix == '.bam':
-		mask = maskPileup(maskPath,chrom,start,stop)
+		mask = maskPileup(maskPath,strand,chrom,start,stop)
 	else: raise LoadingError('Invalid Mask')
 	
 	return mask
@@ -210,7 +209,7 @@ def singleTTparse(ttPath:Path,geneProp:GeneSimple,read_start:int,read_stop:int,c
 	if config['parser']['intron']['alt_intron']:
 		# Define introns based on TTseq
 		rna_junctions = defaultdict(int)
-		with pysam.AlignmentFile(ttPath,'rb') as samfile:
+		with pysam.AlignmentFile(str(ttPath),'rb') as samfile:
 			for x in ttReads.values():
 				for i in samfile.find_introns(x): rna_junctions[i] += 1
 		rna_junctions = dict(rna_junctions)
@@ -240,14 +239,11 @@ def multiTTparse(ttPaths:list[Path],geneProp:GeneSimple,read_start:int,read_stop
 		all_cov.append(tt_cov)
 		all_splice.append(intron_status)
 
-	return tt_cov,intron_status
+	return all_cov, all_splice
 
 def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 	# Get Paths to all necessary files
 	proPath = Path(config['files']['PRO-seq'])
-	multiTT = isinstance(config['files']['TT-seq'],(list,tuple))
-	if multiTT: ttPath = [Path(x) for x in config['files']['TT-seq']]
-	else: ttPath = Path(config['files']['TT-seq'])
 	if geneProp.strand == '+':
 		read_start = min(geneProp.txstart)
 		if geneProp.downstream < 0: read_stop = max(geneProp.txend) + config['parser']['tes']['downstream']
@@ -312,8 +308,10 @@ def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 		raise LoadingError('pro')
 
 	# Get TT-seq reads
-	if multiTT: tt_cov,intron_status = multiTTparse(ttPath,geneProp,read_start,read_stop,config,tss_absolute,group_TES)
-	else: tt_cov,intron_status = singleTTparse(ttPath,geneProp,read_start,read_stop,config,tss_absolute,group_TES)
+	if isinstance(config['files']['TT-seq'],(list,tuple)): 
+		tt_cov,intron_status = multiTTparse([Path(x) for x in config['files']['TT-seq']],geneProp,read_start,read_stop,config,tss_absolute,group_TES)
+	else: 
+		tt_cov,intron_status = singleTTparse(Path(config['files']['TT-seq']),geneProp,read_start,read_stop,config,tss_absolute,group_TES)
 
 	# Read mask
 	if config['files']['Mask'] == None:  mask = np.array([])
