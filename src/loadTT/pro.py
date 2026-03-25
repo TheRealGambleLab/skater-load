@@ -32,8 +32,8 @@ def getProPositions(dataframe:pd.DataFrame,config:dict) -> pd.DataFrame:
 		# Get pro-seq coverage
 		proReads = getReads(pro_path,gene.chrom,gene.strand,read_start,read_stop)
 		cov = pileup_last_position(proReads,gene.strand,read_start,read_stop) # This is returning TSS normalized values
-		if gene.strand == '-': cov = cov[::-1]
-		pos = np.arange(read_start,read_stop)
+		if gene.strand == '+': pos = read_start + np.arange(len(cov))
+		else: pos = read_stop - np.arange(len(cov)) - 1
 	
 		# Subset for only positions that have coverage
 		mask = cov > 0

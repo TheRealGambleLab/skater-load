@@ -6,7 +6,6 @@ from pathlib import Path
 from copy import deepcopy
 from collections import defaultdict
 
-from typing import cast
 from formats import GeneData, GeneSimple
 
 class LoadingError(Exception): pass
@@ -88,12 +87,15 @@ def getReads(file:Path,chr:str,strand:str,start:int,stop:int) -> dict[str,list[p
 
 	return out_reads
 
-def get_last_position(read_1:pysam.AlignedSegment,read_2:pysam.AlignedSegment,strand:str,tss:int) -> int:
-	positions = [read_1.reference_start,read_1.reference_end,read_2.reference_start,read_2.reference_end]
-	if strand == '+': norm = max(positions)-tss
-	else: norm = tss-min(positions)
-	if norm >= 0: return norm
-	else: raise IndexError
+def get_relative_read_positions(read:pysam.AlignedSegment,strand:str,tss_absolute:int) -> np.ndarray:
+	positions = np.asarray(read.get_reference_positions(),dtype=int)
+	if strand == '+': return np.unique(positions - tss_absolute)
+	else: return np.unique((tss_absolute - 1) - positions)
+
+def get_read_last_position(read:pysam.AlignedSegment,strand:str,tss_absolute:int) -> int:
+	positions = get_relative_read_positions(read,strand,tss_absolute)
+	if len(positions) == 0: raise IndexError
+	return int(np.max(positions))
 
 def pileup_last_position(reads:dict[str,list[pysam.AlignedSegment]],strand:str,read_start:int,read_stop:int) -> np.ndarray:
 	# Convert PRO-seq reads to positional coverage
@@ -101,7 +103,9 @@ def pileup_last_position(reads:dict[str,list[pysam.AlignedSegment]],strand:str,r
 	if strand == '+': tss = read_start
 	else: tss = read_stop
 	for x in reads.values():
-		try: cov[get_last_position(x[0],x[1],strand,tss)] += 1
+		try:
+			idx = max(get_read_last_position(x[0],strand,tss),get_read_last_position(x[1],strand,tss))
+			if 0 <= idx < len(cov): cov[idx] += 1
 		except IndexError: continue
 	return cov
 
@@ -109,26 +113,23 @@ def get_splicing_status(introns_relative:list[tuple[int,int]],ttReads:dict[str,l
 	intron_status = {i:[[],[]] for i in introns_relative} # {(start,stop): [[coordinate], [status (0 or 1)]]}
 	with pysam.AlignmentFile(str(ttPath),'rb') as samfile:
 		for read_pair in ttReads.values():
-			# Get normalized positions of reads
+			# Get normalized junction positions of reads
 			if strand == '+':
-				pos_0 = [read_pair[0].reference_start - tss_absolute,cast(int,read_pair[0].reference_end) - tss_absolute]
-				pos_1 = [read_pair[1].reference_start - tss_absolute,cast(int,read_pair[1].reference_end) - tss_absolute]
 				jct_0 = [(i[0] - tss_absolute,i[1] - tss_absolute) for i in samfile.find_introns([read_pair[0]]).keys() if (i[1]-i[0])>tt_skip_length]
 				jct_1 = [(i[0] - tss_absolute,i[1] - tss_absolute) for i in samfile.find_introns([read_pair[1]]).keys() if (i[1]-i[0])>tt_skip_length]
 			else:
-				pos_0 = [tss_absolute - read_pair[0].reference_start,tss_absolute - cast(int,read_pair[0].reference_end)]
-				pos_1 = [tss_absolute - cast(int,read_pair[1].reference_end),tss_absolute - cast(int,read_pair[1].reference_end)]
 				jct_0 = [(tss_absolute - i[1],tss_absolute - i[0]) for i in samfile.find_introns([read_pair[0]]).keys() if (i[1]-i[0])>tt_skip_length]
 				jct_1 = [(tss_absolute - i[1],tss_absolute - i[0]) for i in samfile.find_introns([read_pair[1]]).keys() if (i[1]-i[0])>tt_skip_length]
-
-			pos_0.sort()
-			pos_1.sort()
 			jct_0.sort(key=lambda x: (x[1],x[0]))
 			jct_1.sort(key=lambda x: (x[1],x[0]))
 
+			# Get normalized read positions of introns.
+			read_pos_0 = get_relative_read_positions(read_pair[0],strand,tss_absolute)
+			read_pos_1 = get_relative_read_positions(read_pair[1],strand,tss_absolute)
+			if len(read_pos_0) == 0 or len(read_pos_1) == 0: continue
+
 			# Find location of last nt
-			if pos_0[1] > pos_1[1]: final = pos_0[1]
-			else: final = pos_1[1]
+			final = max(max(read_pos_0),max(read_pos_1))
 
 			# Skip if the final position of the read is past the end of the optimization window.
 			if final >= max_distance: continue
@@ -138,16 +139,12 @@ def get_splicing_status(introns_relative:list[tuple[int,int]],ttReads:dict[str,l
 				# Check read_0 against junctions
 				contains_jct = False
 				missing_jct = False
-				# Check read_0
-				if (pos_0[0] < i[1]) and (pos_0[1] >= i[1]) and (i[1] < final):
-					if i in jct_0: contains_jct = True
+
+				# Check reads
+				if i[1] in read_pos_0 or i[1] in read_pos_1:
+					if i in jct_0 or i in jct_1: contains_jct = True
 					else: missing_jct = True
-				
-				# Check read_1
-				if (pos_1[0] < i[1]) and (pos_1[1] >= i[1]) and (i[1] < final):
-					if i in jct_1: contains_jct = True
-					else: missing_jct = True
-				
+
 				# Add to list
 				if contains_jct and not missing_jct:
 					x[0].append(final)
@@ -160,27 +157,23 @@ def get_splicing_status(introns_relative:list[tuple[int,int]],ttReads:dict[str,l
 	return {i: (np.array(x[0]),np.array(x[1])) for i,x in intron_status.items()}
 
 def maskPileup(path:Path,chrom:str,strand:str,start:int,stop:int) -> np.ndarray:
-	# Allocate array 
-	mask = np.zeros(stop - start)
-
 	# Get reads from interval
 	with pysam.AlignmentFile(str(path),'rb') as samFile:
 		if stop == -1: stop = samFile.get_reference_length(chrom)
+		mask = np.zeros(stop - start)
+		if strand == '+': tss = start
+		else: tss = stop
 		for x in samFile.fetch(chrom,start,stop):
 			if not x.is_proper_pair: continue
 			if x.is_duplicate: continue
 			if x.is_qcfail: continue
-			
-			# Get position of read
-			if strand == '+': idx = x.reference_end
-			else: idx = x.reference_start
 
 			# Add read to mask
-			try: mask[idx] += 1
+			try:
+				idx = get_read_last_position(x,strand,tss)
+				if 0 <= idx < len(mask): mask[idx] += 1
 			except IndexError: continue
-	
-	# Flip negative strand
-	if strand == '-': mask = mask[::-1]
+
 	return mask
 
 def getMask(mask_source:str|list[str],chrom:str,strand:str,start:int,stop:int) -> np.ndarray:
@@ -191,7 +184,7 @@ def getMask(mask_source:str|list[str],chrom:str,strand:str,start:int,stop:int) -
 	else: raise LoadingError('mask path')
 	
 	if maskPath.suffix == '.bam':
-		mask = maskPileup(maskPath,strand,chrom,start,stop)
+		mask = maskPileup(maskPath,chrom,strand,start,stop)
 	else: raise LoadingError('Invalid Mask')
 	
 	return mask
