@@ -140,9 +140,14 @@ def get_splicing_status(introns_relative:list[tuple[int,int]],ttReads:dict[str,l
 				contains_jct = False
 				missing_jct = False
 
-				# Check reads
-				if i[1] in read_pos_0 or i[1] in read_pos_1:
-					if i in jct_0 or i in jct_1: contains_jct = True
+				# Check read 1
+				if i[1] in read_pos_0 and min(read_pos_0) < i[1]:
+					if i in jct_0: contains_jct = True
+					else: missing_jct = True
+
+				# Check read 2
+				if i[1] in read_pos_1 and min(read_pos_1) < i[1]:
+					if i in jct_1: contains_jct = True
 					else: missing_jct = True
 
 				# Add to list
