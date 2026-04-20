@@ -13,8 +13,7 @@ dependencies = [
     "pyarrow>=16.0.0",
 	"pybigwig>=0.3.22",
 	"formats@git+ssh://git@github.com/TheRealGambleLab/skater-formats",
-	"annotate@git+ssh://git@github.com/TheRealGambleLab/skater-annotate",
-	"optimizeTT@git+ssh://git@github.com/TheRealGambleLab/tt-optimize"
+	"annotate@git+ssh://git@github.com/TheRealGambleLab/skater-annotate"
 ]
 requires-python = ">=3.10.8"
 readme = "README.md"

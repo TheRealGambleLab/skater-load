@@ -6,7 +6,7 @@ import logging
 from pathlib import Path
 
 from formats import GeneSimple
-from optimizeTT.initialize import find_events
+from formats.events import find_events
 
 from .bam import LoadingError, build_simple
 
