@@ -8,8 +8,8 @@ from loadSkater.pro import getProCov
 
 def main():
 	parser = argparse.ArgumentParser()
-	parser.add_argument('--config')
-	parser.add_argument('--out')
+	parser.add_argument('--config',required=True)
+	parser.add_argument('--out',required=True)
 	args = parser.parse_args()
 
 	# Get config file

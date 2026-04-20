@@ -10,7 +10,7 @@ def main():
 	parser.add_argument('--annotation','-a',required=False,help='Path to annotation file')
 	parser.add_argument('--bam','-b',nargs='+',required=False,help='Path to bams')
 	parser.add_argument('--config','-c',required=False)
-	parser.add_argument('--out')
+	parser.add_argument('--out',required=True)
 	args = parser.parse_args()
 
 	# Get config file

@@ -4,7 +4,7 @@ import pandas as pd
 from pathlib import Path
 
 from .genome import unpack_genome
-from .bam import getReads, pileup_last_position
+from .bam import getReadPairs, pileup_last_position
 
 def exonicCoverage(annotation:Path,bam_paths:list[Path],out_path:Path) -> None:
 
@@ -35,7 +35,7 @@ def exonicCoverage(annotation:Path,bam_paths:list[Path],out_path:Path) -> None:
 
 		# Get coverage
 		for ttPath in bam_paths:
-			ttReads = getReads(ttPath,gene.chrom,gene.strand,read_start,read_stop)	
+			ttReads = getReadPairs(ttPath,gene.chrom,gene.strand,read_start,read_stop)	
 			tt_cov = pileup_last_position(ttReads,gene.strand,read_start,read_stop)
 			data[ttPath.stem].append(np.sum(tt_cov[constitutive]))
 	

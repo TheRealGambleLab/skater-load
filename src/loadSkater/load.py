@@ -8,9 +8,9 @@ from pathlib import Path
 from formats import GeneSimple
 from formats.events import find_events
 
-from .bam import LoadingError, build_simple
+from .bam import LoadingError, build_simple, build_gene
 
-def saveGene(gene:str,config_path:Path) -> tuple[list[str],list[str]]:
+def saveGene(gene:str,config_path:Path,tt_mode:bool=False) -> tuple[list[str],list[str]]:
 
 	logger = logging.getLogger('__main__')
 
@@ -36,7 +36,8 @@ def saveGene(gene:str,config_path:Path) -> tuple[list[str],list[str]]:
 	logger.debug('valid key')
 	
 	# Load coverage information
-	data = build_simple(genome[gene],config)
+	if tt_mode: data = build_simple(genome[gene],config)
+	else: data = build_gene(genome[gene],config)
 	logger.debug('parsed')
 
 	# Save gene

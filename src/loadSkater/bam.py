@@ -6,7 +6,7 @@ from pathlib import Path
 from copy import deepcopy
 from collections import defaultdict
 
-from formats import GeneData, GeneSimple
+from formats import GeneData, GeneSimple, SkaterData
 
 class LoadingError(Exception): pass
 
@@ -40,20 +40,23 @@ def group(sites:np.ndarray|list[int],spacing:int,small:bool) -> np.ndarray:
 	res.append(temp[g])
 	return np.array(res)
 
-def getReads(file:Path,chr:str,strand:str,start:int,stop:int) -> dict[str,list[pysam.AlignedSegment]]:
-	"""
-	getReads reads the bamFile and returns reads within the given interval
-	
-	Inputs:
-	file : path to bam file
-	chr : chromosome
-	strand : strand
-	start : coordinate for first nucleotide to load
-	stop : coordinate for final nucleotide to load (not loaded)
+def getReads(file:str,chr:str,strand:str,start:int,stop:int) -> list[pysam.AlignedSegment]:
+	# NOTE: Pysam coordinates are 0-based (using python conventions)
+	reads = []
+	with pysam.AlignmentFile(file,'rb') as samFile:
+		if stop == -1: stop = samFile.get_reference_length(chr)
+		for x in samFile.fetch(chr,start,stop):
+			if not x.is_proper_pair: continue
+			if x.is_qcfail: continue
+			if strand == '+': 
+				if  (x.is_read1 and x.is_reverse and x.mate_is_forward) or (x.is_read2 and x.is_forward and x.mate_is_reverse):
+					reads.append(x)
+			else:
+				if (x.is_read1 and x.is_forward and x.mate_is_reverse) or (x.is_read2 and x.is_reverse and x.mate_is_forward):
+					reads.append(x)
+	return reads
 
-	Returns:
-	reads : {read_name : [read_1, read_2]}
-	"""
+def getReadPairs(file:Path,chr:str,strand:str,start:int,stop:int) -> dict[str,list[pysam.AlignedSegment]]:
 	# NOTE: Pysam coordinates are 0-based (using python conventions)
 	logger = logging.getLogger('__main__')
 	read_pairs:dict[str|None, list[pysam.AlignedSegment|None]] = defaultdict(lambda : [None, None])
@@ -109,17 +112,47 @@ def pileup_last_position(reads:dict[str,list[pysam.AlignedSegment]],strand:str,r
 		except IndexError: continue
 	return cov
 
-def get_splicing_status(introns_relative:list[tuple[int,int]],ttReads:dict[str,list[pysam.AlignedSegment]],ttPath:Path,tss_absolute:int,strand:str,tt_skip_length:int,max_distance:int) -> dict[tuple[int,int],tuple[np.ndarray,np.ndarray]]:
+def coveragePileup(start:int,stop:int,strand:str,reads:list[pysam.AlignedSegment]) -> np.ndarray:
+	counts = np.zeros(stop-start,int)
+	for x in reads:
+		if x.is_qcfail:
+			continue
+		for i in x.get_reference_positions():
+			if strand == '+':
+				if start <= i < stop:
+					counts[int(i-start)] += 1
+			else:
+				if start <= i < stop:
+					counts[int((stop-1)-i)] += 1
+	return counts
+
+def findIntrons(file_path:str,reads:list[pysam.AlignedSegment],txstart:int,txend:int,min_distance:int,min_cov:int,min_fraction:float) -> list[tuple[int,int]]:
+	# Read introns from file
+	with pysam.AlignmentFile(file_path,'rb') as samFile:
+		intron_dict = samFile.find_introns(reads) # { (start,stop):# of reads}
+	
+	# Subset for only those within gene bounds
+	intron_dict = {i:c for i,c in intron_dict.items() if i[0] > txstart and i[1] < txend}
+
+	# Calculate maximum coverage
+	max_cov = max([0]+[c for c in intron_dict.values()])
+
+	# Find introns that meet all requirements
+	introns = [i for i,c in intron_dict.items() if (abs(i[1] - i[0]) > min_distance) and (c > min_cov) and (c/max_cov > min_fraction)]
+
+	return introns
+
+def get_splicing_status(introns_relative:list[tuple[int,int]],reads:dict[str,list[pysam.AlignedSegment]],paths:Path,tss_absolute:int,strand:str,skip_length:int,max_distance:int) -> dict[tuple[int,int],tuple[np.ndarray,np.ndarray]]:
 	intron_status = {i:[[],[]] for i in introns_relative} # {(start,stop): [[coordinate], [status (0 or 1)]]}
-	with pysam.AlignmentFile(str(ttPath),'rb') as samfile:
-		for read_pair in ttReads.values():
+	with pysam.AlignmentFile(str(paths),'rb') as samfile:
+		for read_pair in reads.values():
 			# Get normalized junction positions of reads
 			if strand == '+':
-				jct_0 = [(i[0] - tss_absolute,i[1] - tss_absolute) for i in samfile.find_introns([read_pair[0]]).keys() if (i[1]-i[0])>tt_skip_length]
-				jct_1 = [(i[0] - tss_absolute,i[1] - tss_absolute) for i in samfile.find_introns([read_pair[1]]).keys() if (i[1]-i[0])>tt_skip_length]
+				jct_0 = [(i[0] - tss_absolute,i[1] - tss_absolute) for i in samfile.find_introns([read_pair[0]]).keys() if (i[1]-i[0])>skip_length]
+				jct_1 = [(i[0] - tss_absolute,i[1] - tss_absolute) for i in samfile.find_introns([read_pair[1]]).keys() if (i[1]-i[0])>skip_length]
 			else:
-				jct_0 = [(tss_absolute - i[1],tss_absolute - i[0]) for i in samfile.find_introns([read_pair[0]]).keys() if (i[1]-i[0])>tt_skip_length]
-				jct_1 = [(tss_absolute - i[1],tss_absolute - i[0]) for i in samfile.find_introns([read_pair[1]]).keys() if (i[1]-i[0])>tt_skip_length]
+				jct_0 = [(tss_absolute - i[1],tss_absolute - i[0]) for i in samfile.find_introns([read_pair[0]]).keys() if (i[1]-i[0])>skip_length]
+				jct_1 = [(tss_absolute - i[1],tss_absolute - i[0]) for i in samfile.find_introns([read_pair[1]]).keys() if (i[1]-i[0])>skip_length]
 			jct_0.sort(key=lambda x: (x[1],x[0]))
 			jct_1.sort(key=lambda x: (x[1],x[0]))
 
@@ -196,7 +229,7 @@ def getMask(mask_source:str|list[str],chrom:str,strand:str,start:int,stop:int) -
 
 def singleTTparse(ttPath:Path,geneProp:GeneSimple,read_start:int,read_stop:int,config:dict,tss_absolute:int,group_TES:np.ndarray) -> tuple[np.ndarray,dict[tuple[int,int],tuple[np.ndarray,np.ndarray]]]:
 	tt_skip_length = config['parser']['intron']['skip_length']
-	ttReads = getReads(ttPath,geneProp.chrom,geneProp.strand,read_start,read_stop)	
+	ttReads = getReadPairs(ttPath,geneProp.chrom,geneProp.strand,read_start,read_stop)	
 	tt_cov = pileup_last_position(ttReads,geneProp.strand,read_start,read_stop)
 
 	# Confirm sufficeint TT-seq coverage
@@ -239,6 +272,16 @@ def multiTTparse(ttPaths:list[Path],geneProp:GeneSimple,read_start:int,read_stop
 
 	return all_cov, all_splice
 
+def findTSS(coverage:np.ndarray,tss:np.ndarray,distance:int,mask:int,threshold:float) -> int:
+	tss_score = np.array([np.sum(coverage[i+mask : i+distance+mask]) for i in tss])
+	
+	norm_tss_pos = 0
+	for i in range(1,len(tss)):
+		if (1-threshold)*tss_score[i] > tss_score[norm_tss_pos]:
+			if threshold*tss_score[i] > tss_score[norm_tss_pos]: norm_tss_pos = i
+			else: raise LoadingError('tss')
+	return norm_tss_pos
+
 def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 	# Get Paths to all necessary files
 	proPath = Path(config['files']['PRO-seq'])
@@ -257,7 +300,7 @@ def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 		normalized_TSS = read_stop - group_TSS
 
 	# Get pro-seq coverage
-	proReads = getReads(proPath,geneProp.chrom,geneProp.strand,read_start,read_stop)
+	proReads = getReadPairs(proPath,geneProp.chrom,geneProp.strand,read_start,read_stop)
 	pro_cov = pileup_last_position(proReads,geneProp.strand,read_start,read_stop)
 	del proReads
 
@@ -265,16 +308,9 @@ def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 	distance = config['parser']['tss']['distance']
 	threshold = config['parser']['tss']['threshold']
 
-	# Calculate score for TSS
-	tss_score = np.array([np.sum(pro_cov[i:i+distance]) for i in normalized_TSS])
+	# Identify primary TSS
+	norm_tss_pos = findTSS(pro_cov,normalized_TSS,distance,0,threshold)
 
-	# Identify primary TSS based on score
-	norm_tss_pos = 0
-	for i in range(1,len(tss_score)):
-		if (1-threshold)*tss_score[i] > tss_score[norm_tss_pos]:
-			if threshold*tss_score[i] > tss_score[norm_tss_pos]: norm_tss_pos = i
-			else: raise LoadingError('tss')
-	
 	# Get position of primary tss
 	tss_absolute:int = group_TSS[norm_tss_pos]
 
@@ -291,7 +327,7 @@ def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 	# Get relative positions of TES
 	if geneProp.strand == '+': cps_relative = [c - tss_absolute for c in group_TES if c > tss_absolute]
 	else: cps_relative = [tss_absolute - c for c in group_TES if c < tss_absolute]
-	if len(cps_relative) < 0:
+	if len(cps_relative) < 1:
 		raise LoadingError('cps')
 	cps_relative.sort()
 
@@ -316,3 +352,81 @@ def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 	else: mask = getMask(config['files']['Mask'],geneProp.chrom,geneProp.strand,read_start,read_stop)
 
 	return GeneData(gene = geneProp.gene, chrom = geneProp.chrom, strand = geneProp.strand, tss = tss_absolute, introns = intron_status, cps = np.array(cps_relative), pro = pro_cov, tt = tt_cov, mask = mask)
+
+def build_gene(geneProp:GeneSimple,config:dict) -> SkaterData:
+	bamPath = [Path(x) for x in config['files']['bam']]
+
+	# Get start/stop positions for loading reads
+	if geneProp.strand == '+':
+		read_start = min(geneProp.txstart)
+		read_stop = min(max(geneProp.txend) + config['parser']['tes']['downstream'],geneProp.downstream) if geneProp.downstream > 0 else max(geneProp.txend) + config['parser']['tes']['downstream']
+		group_TSS = group(geneProp.txstart,config['parser']['tss']['spacing'],True)
+		group_TES = group(geneProp.txend,config['parser']['tes']['spacing'],False)
+		normalized_TSS = group_TSS - read_start
+	else:
+		read_start = max(min(geneProp.txstart) - config['parser']['tes']['downstream'],geneProp.upstream) if geneProp.upstream > 0 else min(geneProp.txstart) - config['parser']['tes']['downstream']
+		read_stop = max(geneProp.txend)
+		group_TSS = group(geneProp.txend,config['parser']['tss']['spacing'],False)
+		group_TES = group(geneProp.txstart,config['parser']['tes']['spacing'],True)
+		normalized_TSS = read_stop - group_TSS
+
+	# Get reads from each bam file
+	read_pairs:list[dict[str,list[pysam.AlignedSegment]]] = []
+	for i in range(len(bamPath)):
+		read_pairs.append(getReadPairs(bamPath[i],geneProp.chrom,geneProp.strand,read_start,read_stop))
+	reads = [[x for y in z.values() for x in y] for z in read_pairs]
+
+	# Check if gene has sufficient coverage
+	if all([len(reads[i])/(max(geneProp.txend)-min(geneProp.txstart)) < config['parser']['cov']['fraction'] for i in config['parser']['cov']['timepoint']]): # 5 reads/KB
+		raise LoadingError('cov')
+
+	# Calculate raw coverage for each timepoint
+	cov = np.array([coveragePileup(read_start,read_stop,geneProp.strand,x) for x in reads]) # [ [coverage * nt] * timepoints]
+	
+	# Find primary TSS
+	# NOTE: coverage is normalized to read start
+	start_idx = findTSS(cov[config['parser']['tss']['timepoint']],normalized_TSS,config['parser']['tss']['distance'],config['parser']['tss']['mask'],config['parser']['tss']['threshold'])
+	tss = group_TSS[start_idx]
+	
+	# Update CPS based on the TSS and Check gene is minimum length
+	if geneProp.strand == '+':
+		group_TES = group_TES[group_TES > tss]
+		cps_relative = [c - tss for c in group_TES]
+		if len(group_TES) == 0: raise LoadingError('tes')
+		elif (max(group_TES) - tss) < config['parser']['distance']: raise LoadingError('distance')
+	else:
+		group_TES = group_TES[group_TES < tss]
+		cps_relative = [tss - c for c in group_TES]
+		if len(group_TES) == 0: raise LoadingError('tes')
+		elif (tss - min(group_TES)) < config['parser']['distance']: raise LoadingError('distance')
+	cps_relative.sort()
+	
+	# Shift coverage to primary TSS
+	cov_data = cov[:,normalized_TSS[start_idx]::] #NOTE WHY USE ::?
+
+	# Get introns
+	skip_length = config['parser']['intron']['skip_length']
+	if config['parser']['jct']['de_novo_introns']:
+		temp_introns = set()
+		for i in config['parser']['jct']['timepoint']:
+			if geneProp.strand == '+': temp_introns.update(findIntrons(bamPath[i],reads[i],tss,max(group_TES),config['parser']['jct']['distance'],config['parser']['jct']['coverage'],config['parser']['jct']['fraction']))
+			else: temp_introns.update(findIntrons(bamPath[i],reads[i],min(group_TES),tss,config['parser']['jct']['distance'],config['parser']['jct']['coverage'],config['parser']['jct']['fraction']))
+		introns = list(temp_introns)
+	else: introns = geneProp.introns
+
+	# Find subset for introns that remain valid for the selected TSS andg et relative positions
+	if geneProp.strand == '+': introns_relative = [(i[0]- tss,i[1]-tss) for i in introns if i[0] > tss and i[1] < max(group_TES)]
+	else: introns_relative = [(tss - i[1],tss - i[0]) for i in introns if i[0] > min(group_TES) and i[1] < tss]
+	introns_relative.sort(key=lambda x: (x[1],x[0]))
+
+	# Calculate junction data
+	jct_data = {i:[] for i in introns_relative}
+	for j,p in enumerate(bamPath):
+		local_intron_status = get_splicing_status(introns_relative,read_pairs[j],p,tss,geneProp.strand,skip_length,read_stop-read_start)
+		for i in introns_relative:
+			jct_data[i].append(local_intron_status.get(i, (np.array([],dtype=int), np.array([],dtype=bool))))
+
+	# CLOSE FILES
+	del reads
+
+	return SkaterData(gene = geneProp.gene, chrom = geneProp.chrom, strand = geneProp.strand, tss = tss, introns = jct_data, cps = np.array(cps_relative), cov = cov_data)

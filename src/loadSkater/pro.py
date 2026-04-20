@@ -7,7 +7,7 @@ from typing import cast
 from pathlib import Path
 
 from .genome import unpack_genome
-from .bam import getReads, pileup_last_position
+from .bam import getReadPairs, pileup_last_position
 
 def getProPositions(dataframe:pd.DataFrame,config:dict) -> pd.DataFrame:
 	data = {'chromosome':[],'strand':[],'gene':[],'pos':[],'value':[]}
@@ -30,7 +30,7 @@ def getProPositions(dataframe:pd.DataFrame,config:dict) -> pd.DataFrame:
 			read_stop = max(gene.txend)
 	
 		# Get pro-seq coverage
-		proReads = getReads(pro_path,gene.chrom,gene.strand,read_start,read_stop)
+		proReads = getReadPairs(pro_path,gene.chrom,gene.strand,read_start,read_stop)
 		cov = pileup_last_position(proReads,gene.strand,read_start,read_stop) # This is returning TSS normalized values
 		if gene.strand == '+': pos = read_start + np.arange(len(cov))
 		else: pos = read_stop - np.arange(len(cov)) - 1
@@ -50,7 +50,7 @@ def getProPositions(dataframe:pd.DataFrame,config:dict) -> pd.DataFrame:
 	# Convert repeating values into categorical data
 	return pd.DataFrame({x:pd.Categorical(data[x]) if x in ['chromosome','strand','gene'] else data[x] for x in data.keys()})
 
-def createBigWig(dataframe:pd.DataFrame,config:dict,bw_pos_path:Path,bw_neg_path:Path) -> None:
+def createBigWig(data:pd.DataFrame,config:dict,bw_pos_path:Path,bw_neg_path:Path) -> None:
 	pro_path = Path(config['files']['PRO-seq'])
 	with pysam.AlignmentFile(str(pro_path),'rb') as samfile:
 		# Get the reference genome information
@@ -61,8 +61,6 @@ def createBigWig(dataframe:pd.DataFrame,config:dict,bw_pos_path:Path,bw_neg_path
 		for ref in reference_info:
 			chrom_prop.append((ref['SN'],ref['LN']))
 	chrom_prop.sort(key=lambda x: x[1],reverse=True)
-	
-	data = getProPositions(dataframe,config)
 
 	# Initialize bigwigs
 	bw_pos = pyBigWig.open(str(bw_pos_path.resolve()),'w')
@@ -106,5 +104,5 @@ def getProCov(config:dict,out_path:Path) -> None:
 	elif out_path.suffix == '.tsv': data.to_csv(out_path,index=False,sep='\t')
 	else: # Create bigwigs
 		pos = out_path.with_name(out_path.stem+'_pos.bw')
-		neg = out_path.with_name(out_path.stem+'neg.bw')
+		neg = out_path.with_name(out_path.stem+'_neg.bw')
 		createBigWig(data,config,pos,neg)
