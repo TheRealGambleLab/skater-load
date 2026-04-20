@@ -2,8 +2,8 @@ import numpy as np
 import pandas as pd
 
 from pathlib import Path
-from annotate.annotation import unpack_genome
 
+from .genome import unpack_genome
 from .bam import getReads, pileup_last_position
 
 def exonicCoverage(annotation:Path,bam_paths:list[Path],out_path:Path) -> None:

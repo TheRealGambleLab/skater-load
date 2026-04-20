@@ -6,8 +6,8 @@ import pandas as pd
 from typing import cast
 from pathlib import Path
 
-from annotate import unpack_genome
-from loadTT.bam import getReads, pileup_last_position
+from .genome import unpack_genome
+from .bam import getReads, pileup_last_position
 
 def getProPositions(dataframe:pd.DataFrame,config:dict) -> pd.DataFrame:
 	data = {'chromosome':[],'strand':[],'gene':[],'pos':[],'value':[]}

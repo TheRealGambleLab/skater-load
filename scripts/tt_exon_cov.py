@@ -3,7 +3,7 @@ import argparse
 
 from pathlib import Path
 
-from loadTT.exonic import exonicCoverage
+from loadSkater.exonic import exonicCoverage
 
 def main():
 	parser = argparse.ArgumentParser()

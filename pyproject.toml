@@ -1,7 +1,7 @@
 [project]
-name = "loadTT"
+name = "loadSkater"
 version = "0.1.1"
-description = "Loads coverage from TT-seq for optimization"
+description = "Loads coverage for optimization and analysis"
 authors = [
 	{name = "Joshua Saltzberg", email = "joshua.saltzberg@einsteinmed.edu"},
 ]
@@ -13,7 +13,6 @@ dependencies = [
     "pyarrow>=16.0.0",
 	"pybigwig>=0.3.22",
 	"formats@git+ssh://git@github.com/TheRealGambleLab/skater-formats",
-	"annotate@git+ssh://git@github.com/TheRealGambleLab/skater-annotate"
 ]
 requires-python = ">=3.10.8"
 readme = "README.md"
@@ -28,5 +27,3 @@ distribution = false
 
 [tool.uv.sources]
 formats = {path = "../skater-formats", editable = true}
-annotate = {path = "../skater-annotate", editable = true}
-optimizeTT = {path = "../tt-optimize", editable = true}

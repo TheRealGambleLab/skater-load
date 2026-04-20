@@ -4,7 +4,7 @@ import pandas as pd
 
 from pathlib import Path
 
-from loadTT.pro import getProCov
+from loadSkater.pro import getProCov
 
 def main():
 	parser = argparse.ArgumentParser()
