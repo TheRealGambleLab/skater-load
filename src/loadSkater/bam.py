@@ -194,39 +194,6 @@ def get_splicing_status(introns_relative:list[tuple[int,int]],reads:dict[str,lis
 	# Save as numpy arrays
 	return {i: (np.array(x[0]),np.array(x[1])) for i,x in intron_status.items()}
 
-def maskPileup(path:Path,chrom:str,strand:str,start:int,stop:int) -> np.ndarray:
-	# Get reads from interval
-	with pysam.AlignmentFile(str(path),'rb') as samFile:
-		if stop == -1: stop = samFile.get_reference_length(chrom)
-		mask = np.zeros(stop - start)
-		if strand == '+': tss = start
-		else: tss = stop
-		for x in samFile.fetch(chrom,start,stop):
-			if not x.is_proper_pair: continue
-			if x.is_duplicate: continue
-			if x.is_qcfail: continue
-
-			# Add read to mask
-			try:
-				idx = get_read_last_position(x,strand,tss)
-				if 0 <= idx < len(mask): mask[idx] += 1
-			except IndexError: continue
-
-	return mask
-
-def getMask(mask_source:str|list[str],chrom:str,strand:str,start:int,stop:int) -> np.ndarray:
-	if type(mask_source) == str: maskPath = Path(mask_source)
-	elif type(mask_source) == list:
-		if strand == '+': maskPath = Path(mask_source[0])
-		else: maskPath = Path(mask_source[1])
-	else: raise LoadingError('mask path')
-	
-	if maskPath.suffix == '.bam':
-		mask = maskPileup(maskPath,chrom,strand,start,stop)
-	else: raise LoadingError('Invalid Mask')
-	
-	return mask
-
 def singleTTparse(ttPath:Path,geneProp:GeneSimple,read_start:int,read_stop:int,config:dict,tss_absolute:int,group_TES:np.ndarray) -> tuple[np.ndarray,dict[tuple[int,int],tuple[np.ndarray,np.ndarray]]]:
 	tt_skip_length = config['parser']['intron']['skip_length']
 	ttReads = getReadPairs(ttPath,geneProp.chrom,geneProp.strand,read_start,read_stop)	
@@ -347,11 +314,7 @@ def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 	else: 
 		tt_cov,intron_status = singleTTparse(Path(config['files']['TT-seq']),geneProp,read_start,read_stop,config,tss_absolute,group_TES)
 
-	# Read mask
-	if config['files']['Mask'] == None:  mask = np.array([])
-	else: mask = getMask(config['files']['Mask'],geneProp.chrom,geneProp.strand,read_start,read_stop)
-
-	return GeneData(gene = geneProp.gene, chrom = geneProp.chrom, strand = geneProp.strand, tss = tss_absolute, introns = intron_status, cps = np.array(cps_relative), pro = pro_cov, tt = tt_cov, mask = mask)
+	return GeneData(gene = geneProp.gene, chrom = geneProp.chrom, strand = geneProp.strand, tss = tss_absolute, introns = intron_status, cps = np.array(cps_relative), pro = pro_cov, tt = tt_cov)
 
 def build_gene(geneProp:GeneSimple,config:dict) -> SkaterData:
 	bamPath = [Path(x) for x in config['files']['bam']]
