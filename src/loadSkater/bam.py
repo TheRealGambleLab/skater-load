@@ -204,7 +204,7 @@ def singleTTparse(ttPath:Path,geneProp:GeneSimple,read_start:int,read_stop:int,c
 		raise LoadingError('TT')
 
 	# Get introns:
-	if config['parser']['intron']['alt_intron']:
+	if config['parser']['intron']['de_novo_introns']:
 		# Define introns based on TTseq
 		rna_junctions = defaultdict(int)
 		with pysam.AlignmentFile(str(ttPath),'rb') as samfile:
@@ -213,7 +213,7 @@ def singleTTparse(ttPath:Path,geneProp:GeneSimple,read_start:int,read_stop:int,c
 		rna_junctions = dict(rna_junctions)
 
 		# Filter by length and read counts
-		introns = [(i[0],i[1]) for i,c in rna_junctions.items() if ((i[1]-i[0]) > config['parser']['intron']['min_length']) and (c > config['parser']['intron']['min_reads'])]
+		introns = [(i[0],i[1]) for i,c in rna_junctions.items() if ((i[1]-i[0]) > config['annotation']['min_length']) and (c > config['annotation']['min_reads'])]
 	else: introns = geneProp.introns
 
 	# Get relative positions of introns
@@ -227,7 +227,7 @@ def singleTTparse(ttPath:Path,geneProp:GeneSimple,read_start:int,read_stop:int,c
 	return tt_cov,intron_status
 
 def multiTTparse(ttPaths:list[Path],geneProp:GeneSimple,read_start:int,read_stop:int,config:dict,tss_absolute:int,group_TES:np.ndarray) -> tuple[list[np.ndarray],list[dict[tuple[int,int],tuple[np.ndarray,np.ndarray]]]]:
-	if config['parser']['intron']['alt_intron']: raise LoadingError('Alt_Intron_Multi_TT')
+	if config['parser']['intron']['de_novo_introns']: raise LoadingError('Alt_Intron_Multi_TT')
 	
 	# Load coverage
 	all_cov = []
@@ -369,11 +369,11 @@ def build_gene(geneProp:GeneSimple,config:dict) -> SkaterData:
 
 	# Get introns
 	skip_length = config['parser']['intron']['skip_length']
-	if config['parser']['jct']['de_novo_introns']:
+	if config['parser']['intron']['de_novo_introns']:
 		temp_introns = set()
-		for i in config['parser']['jct']['timepoint']:
-			if geneProp.strand == '+': temp_introns.update(findIntrons(bamPath[i],reads[i],tss,max(group_TES),config['parser']['jct']['distance'],config['parser']['jct']['coverage'],config['parser']['jct']['fraction']))
-			else: temp_introns.update(findIntrons(bamPath[i],reads[i],min(group_TES),tss,config['parser']['jct']['distance'],config['parser']['jct']['coverage'],config['parser']['jct']['fraction']))
+		for i in config['parser']['intron']['timepoint']:
+			if geneProp.strand == '+': temp_introns.update(findIntrons(bamPath[i],reads[i],tss,max(group_TES),config['annotation']['min_length'],config['annotation']['min_reads'],config['annotation']['min_intron_fraction']))
+			else: temp_introns.update(findIntrons(bamPath[i],reads[i],min(group_TES),tss,config['annotation']['min_length'],config['annotation']['min_reads'],config['annotation']['min_intron_fraction']))
 		introns = list(temp_introns)
 	else: introns = geneProp.introns
 
