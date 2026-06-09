@@ -56,7 +56,7 @@ def getReads(file:str,chr:str,strand:str,start:int,stop:int) -> list[pysam.Align
 					reads.append(x)
 	return reads
 
-def getReadPairs(file:Path,chr:str,strand:str,start:int,stop:int) -> dict[str,list[pysam.AlignedSegment]]:
+def getReadPairs(file:Path,chr:str,strand:str,start:int,stop:int,allow_single_reads:bool=False) -> dict[str,list[pysam.AlignedSegment]]:
 	# NOTE: Pysam coordinates are 0-based (using python conventions)
 	logger = logging.getLogger('__main__')
 	read_pairs:dict[str|None, list[pysam.AlignedSegment|None]] = defaultdict(lambda : [None, None])
@@ -65,26 +65,34 @@ def getReadPairs(file:Path,chr:str,strand:str,start:int,stop:int) -> dict[str,li
 	with pysam.AlignmentFile(str(file),'rb') as samFile:
 		if stop == -1: stop = samFile.get_reference_length(chr)
 		for x in samFile.fetch(chr,start,stop):
-			if not x.is_proper_pair: continue
 			if x.is_duplicate: continue
 			if x.is_qcfail: continue
-			if strand == '+': 
-				if  (x.is_read1 and x.is_reverse and x.mate_is_forward):
-					read_pairs[x.query_name][0] = x
-				elif (x.is_read2 and x.is_forward and x.mate_is_reverse):
-					read_pairs[x.query_name][1] = x
+			if x.is_paired:
+				if not x.is_proper_pair: continue
+				if strand == '+': 
+					if  (x.is_read1 and x.is_reverse and x.mate_is_forward):
+						read_pairs[x.query_name][0] = x
+					elif (x.is_read2 and x.is_forward and x.mate_is_reverse):
+						read_pairs[x.query_name][1] = x
+				else:
+					if (x.is_read1 and x.is_forward and x.mate_is_reverse):
+						read_pairs[x.query_name][0] = x
+					elif (x.is_read2 and x.is_reverse and x.mate_is_forward):
+						read_pairs[x.query_name][1] = x
+						x.reference_start
 			else:
-				if (x.is_read1 and x.is_forward and x.mate_is_reverse):
-					read_pairs[x.query_name][0] = x
-				elif (x.is_read2 and x.is_reverse and x.mate_is_forward):
-					read_pairs[x.query_name][1] = x
-					x.reference_start
+				if not allow_single_reads: continue
+				if strand == '+' and x.is_reverse:
+					read_pairs[x.query_name] = [x]
+				elif strand == '-' and x.is_forward:
+					read_pairs[x.query_name] = [x]
 	
 	# Remove reads whose mate isn't mapped within the correct interval
 	counter = 0
 	out_reads = {}
 	for x,y in read_pairs.items():
-		if y[0] == None or y[1] == None: counter += 1
+		if len(y) == 1: out_reads[x] = y
+		elif y[0] == None or y[1] == None: counter += 1
 		else: out_reads[x] = y
 	logger.debug(f"failed {counter} reads of {2*len(read_pairs.keys())}")
 
@@ -107,7 +115,8 @@ def pileup_last_position(reads:dict[str,list[pysam.AlignedSegment]],strand:str,r
 	else: tss = read_stop
 	for x in reads.values():
 		try:
-			idx = max(get_read_last_position(x[0],strand,tss),get_read_last_position(x[1],strand,tss))
+			if len(x) == 1: idx = get_read_last_position(x[0],strand,tss)
+			else: idx = max(get_read_last_position(x[0],strand,tss),get_read_last_position(x[1],strand,tss))
 			if 0 <= idx < len(cov): cov[idx] += 1
 		except IndexError: continue
 	return cov
@@ -267,7 +276,7 @@ def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 		normalized_TSS = read_stop - group_TSS
 
 	# Get pro-seq coverage
-	proReads = getReadPairs(proPath,geneProp.chrom,geneProp.strand,read_start,read_stop)
+	proReads = getReadPairs(proPath,geneProp.chrom,geneProp.strand,read_start,read_stop,allow_single_reads=True)
 	pro_cov = pileup_last_position(proReads,geneProp.strand,read_start,read_stop)
 	del proReads
 
