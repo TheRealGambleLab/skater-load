@@ -26,7 +26,7 @@ def getProPositions(dataframe:pd.DataFrame,config:dict) -> pd.DataFrame:
 			if gene.downstream < 0: read_stop = max(gene.txend) + config['parser']['tes']['downstream']
 			else: read_stop = min(max(gene.txend) + config['parser']['tes']['downstream'],gene.downstream)
 		else:
-			read_start = max(min(gene.txstart) - config['parser']['tes']['downstream'],gene.upstream)
+			read_start = max(min(gene.txstart) - config['parser']['tes']['downstream'],gene.upstream,0)
 			read_stop = max(gene.txend)
 	
 		# Get pro-seq coverage

@@ -195,8 +195,6 @@ def singleTTparse(ttPath:Path,geneProp:GeneSimple,read_start:int,read_stop:int,c
 	return tt_cov,intron_status
 
 def multiTTparse(ttPaths:list[Path],geneProp:GeneSimple,read_start:int,read_stop:int,config:dict,tss_absolute:int,group_TES:np.ndarray) -> tuple[list[np.ndarray],list[dict[tuple[int,int],tuple[np.ndarray,np.ndarray]]]]:
-	if config['parser']['intron']['de_novo_introns']: raise LoadingError('Alt_Intron_Multi_TT')
-	
 	# Load coverage
 	all_cov = []
 	all_splice = []
@@ -228,7 +226,7 @@ def build_simple(geneProp:GeneSimple,config:dict) -> GeneData:
 		group_TES = group(geneProp.txend,config['parser']['tes']['spacing'],False)
 		normalized_TSS = group_TSS - read_start
 	else:
-		read_start = max(min(geneProp.txstart) - config['parser']['tes']['downstream'],geneProp.upstream)
+		read_start = max(min(geneProp.txstart) - config['parser']['tes']['downstream'],geneProp.upstream,0)
 		read_stop = max(geneProp.txend)
 		group_TSS = group(geneProp.txend,config['parser']['tss']['spacing'],False)
 		group_TES = group(geneProp.txstart,config['parser']['tes']['spacing'],True)
@@ -295,7 +293,7 @@ def build_gene(geneProp:GeneSimple,config:dict) -> SkaterData:
 		group_TES = group(geneProp.txend,config['parser']['tes']['spacing'],False)
 		normalized_TSS = group_TSS - read_start
 	else:
-		read_start = max(min(geneProp.txstart) - config['parser']['tes']['downstream'],geneProp.upstream) if geneProp.upstream > 0 else min(geneProp.txstart) - config['parser']['tes']['downstream']
+		read_start = max(max(min(geneProp.txstart) - config['parser']['tes']['downstream'],geneProp.upstream) if geneProp.upstream > 0 else min(geneProp.txstart) - config['parser']['tes']['downstream'],0)
 		read_stop = max(geneProp.txend)
 		group_TSS = group(geneProp.txend,config['parser']['tss']['spacing'],False)
 		group_TES = group(geneProp.txstart,config['parser']['tes']['spacing'],True)

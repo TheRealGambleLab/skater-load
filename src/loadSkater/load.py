@@ -36,8 +36,24 @@ def saveGene(gene:str,config_path:Path,tt_mode:bool=False) -> tuple[list[str],li
 	logger.debug('valid key')
 	
 	# Load coverage information
-	if tt_mode: data = build_simple(genome[gene],config)
-	else: data = build_gene(genome[gene],config)
+	if tt_mode: 
+		if isinstance(config['files']['TT-seq'],(list,tuple)):
+			if not isinstance(config['experimental']['label'],(list,tuple)):
+				raise LoadingError('config')
+			n_tt = len(config['files']['TT-seq'])
+			n_label = len(config['experimental']['label'])
+			n_scale = len(config['experimental']['scale_factor'])
+			if not (n_tt == n_label == n_scale):
+				raise LoadingError('config')
+		data = build_simple(genome[gene],config)
+	else: 
+		n_bams = len(config['files']['bam'])
+		n_times = len(config['experimental']['times'])
+		n_beta = len(config['experimental']['beta'])
+		n_gamma = len(config['experimental']['gamma'])
+		if not (n_bams == n_times == n_beta == n_gamma):
+			raise LoadingError('config')
+		data = build_gene(genome[gene],config)
 	logger.debug('parsed')
 
 	# Save gene
