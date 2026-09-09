@@ -2,12 +2,14 @@ import os
 import yaml
 import pickle
 import logging
+import pandas as pd
 
 from pathlib import Path
 
-from formats import GeneSimple, GeneData, SkaterData
+from formats import GeneData, SkaterData
 from formats.events import find_events
 
+from .genome import unpack_gene
 from .bam import LoadingError, build_simple, build_gene
 
 def saveGene(gene:str,config_path:Path,tt_mode:bool=False) -> tuple[list[str],list[str]]:
@@ -24,17 +26,14 @@ def saveGene(gene:str,config_path:Path,tt_mode:bool=False) -> tuple[list[str],li
 
 	# Initialize path
 	temp_dir = Path(config['output']['directory']) / 'temp'
+	temp_dir.mkdir(parents=True,exist_ok=True)
 	gene_path = temp_dir / (gene+'.gene')
-
 	logger.debug('initialized')
-	with open(temp_dir/'genome.db','rb') as fb:
-		genome:dict[str,GeneSimple] = pickle.load(fb)
 
-	# Check if gene is valid
-	if gene not in genome.keys():
-		raise LoadingError('key')
-	
-	logger.debug('valid key')
+	# Parse annotation file
+	df = pd.read_csv(config['files']['annotation'],sep='\t')
+	gene_data = unpack_gene(df,gene)
+	logger.debug('valid gene')
 
 	# Check if gene was previously loaded:
 	try:
@@ -64,7 +63,7 @@ def saveGene(gene:str,config_path:Path,tt_mode:bool=False) -> tuple[list[str],li
 				n_scale = len(config['experimental']['scale_factor'])
 				if not (n_tt == n_label == n_scale):
 					raise LoadingError('config')
-			data = build_simple(genome[gene],config)
+			data = build_simple(gene_data,config)
 		else:
 			n_bams = len(config['files']['bam'])
 			n_times = len(config['experimental']['times'])
@@ -72,7 +71,7 @@ def saveGene(gene:str,config_path:Path,tt_mode:bool=False) -> tuple[list[str],li
 			n_gamma = len(config['experimental']['gamma'])
 			if not (n_bams == n_times == n_beta == n_gamma):
 				raise LoadingError('config')
-			data = build_gene(genome[gene],config)
+			data = build_gene(gene_data,config)
 		logger.debug('parsed')
 
 		# Save gene
